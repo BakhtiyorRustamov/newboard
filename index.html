@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fleet Command — Operational Dashboard</title>
+  <meta name="description" content="Real-time trucking fleet command center with live USA map tracking and truck location visualization." />
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ============================================================
+       RESET & TOKENS
+    ============================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-deep:        #080a0e;
+      --bg-panel:       rgba(8, 18, 32, 0.80);
+      --cyan:           #00e5ff;
+      --cyan-dim:       #00b8cc;
+      --cyan-glow:      rgba(0, 229, 255, 0.40);
+      --cyan-glow-sm:   rgba(0, 229, 255, 0.12);
+      --text-primary:   #ddeef5;
+      --text-secondary: #5a8a9f;
+      --border:         rgba(0, 229, 255, 0.18);
+      --border-bright:  rgba(0, 229, 255, 0.50);
+      --font-main:      'Space Grotesk', sans-serif;
+      --font-mono:      'Space Mono', monospace;
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      font-family: var(--font-main);
+      color: var(--text-primary);
+    }
+
+
+    /* ============================================================
+       WELCOME SCREEN
+    ============================================================ */
+    #welcome-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-deep);
+      transition: opacity 0.8s ease, transform 0.8s ease;
+    }
+    #welcome-screen.fade-out {
+      opacity: 0;
+      transform: scale(1.07);
+      pointer-events: none;
+    }
+
+    /* Grid overlay */
+    #welcome-screen::before {
+      content: '';
+      position: absolute; inset: 0;
+      background-image:
+        linear-gradient(rgba(0,229,255,0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,229,255,0.045) 1px, transparent 1px);
+      background-size: 64px 64px;
+      animation: gridBreath 4s ease-in-out infinite;
+    }
+    @keyframes gridBreath {
+      0%,100% { opacity: .5; }
+      50%      { opacity: 1; }
+    }
+
+    /* Radial center glow */
+    #welcome-screen::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: radial-gradient(ellipse 55% 45% at 50% 50%, rgba(0,229,255,0.10) 0%, transparent 70%);
+      animation: breathe 3.5s ease-in-out infinite;
+    }
+    @keyframes breathe {
+      0%,100% { opacity: .5; }
+      50%      { opacity: 1; }
+    }
+
+    .welcome-content {
+      position: relative;
+      z-index: 2;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .welcome-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 4px;
+      color: var(--cyan);
+      text-transform: uppercase;
+      opacity: .65;
+      animation: fadeUp 1s ease 0.2s both;
+    }
+    .welcome-title {
+      font-size: clamp(2.8rem, 7vw, 5.5rem);
+      font-weight: 700;
+      letter-spacing: -2px;
+      line-height: 1.05;
+      background: linear-gradient(135deg, #ffffff 25%, var(--cyan) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      animation: fadeUp 1s ease 0.4s both;
+    }
+    .welcome-subtitle {
+      font-size: .95rem;
+      color: var(--text-secondary);
+      font-weight: 300;
+      letter-spacing: 1px;
+      animation: fadeUp 1s ease 0.6s both;
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(22px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    #enter-btn {
+      position: relative;
+      margin-top: 44px;
+      padding: 18px 60px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 5px;
+      text-transform: uppercase;
+      color: var(--bg-deep);
+      background: var(--cyan);
+      border: none;
+      cursor: pointer;
+      clip-path: polygon(14px 0%, 100% 0%, calc(100% - 14px) 100%, 0% 100%);
+      transition: all .3s ease;
+      animation: fadeUp 1s ease 0.85s both;
+      outline: none;
+      user-select: none;
+    }
+    #enter-btn::before {
+      content: '';
+      position: absolute; inset: -4px;
+      background: var(--cyan);
+      clip-path: polygon(14px 0%, 100% 0%, calc(100% - 14px) 100%, 0% 100%);
+      z-index: -1;
+      opacity: 0;
+      filter: blur(20px);
+      transition: opacity .3s ease;
+    }
+    #enter-btn:hover {
+      background: #ffffff;
+      transform: scale(1.05) translateY(-3px);
+      box-shadow: 0 0 50px var(--cyan-glow), 0 0 100px rgba(0,229,255,0.15);
+    }
+    #enter-btn:hover::before { opacity: 1; }
+    #enter-btn:active { transform: scale(0.97); }
+
+    /* Corner brackets */
+    .corner { position: absolute; width: 52px; height: 52px; opacity: .35; }
+    .corner.tl { top:24px; left:24px;  border-top:2px solid var(--cyan); border-left:2px solid var(--cyan); }
+    .corner.tr { top:24px; right:24px; border-top:2px solid var(--cyan); border-right:2px solid var(--cyan); }
+    .corner.bl { bottom:24px; left:24px;  border-bottom:2px solid var(--cyan); border-left:2px solid var(--cyan); }
+    .corner.br { bottom:24px; right:24px; border-bottom:2px solid var(--cyan); border-right:2px solid var(--cyan); }
+
+    .scan-line {
+      position: absolute; left:0; right:0; height:1px;
+      background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+      opacity: .12;
+      animation: scan 7s linear infinite;
+    }
+    @keyframes scan { from { top: 0%; } to { top: 100%; } }
+
+
+    /* ============================================================
+       DASHBOARD SCREEN
+    ============================================================ */
+    #dashboard-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      opacity: 0;
+      transform: scale(.96);
+      transition: opacity .9s ease .25s, transform .9s ease .25s;
+      pointer-events: none;
+    }
+    #dashboard-screen.active {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: all;
+    }
+
+
+    /* ============================================================
+       MAP
+    ============================================================ */
+    #map {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* Leaflet dark-theme overrides */
+    .leaflet-control-zoom {
+      border: 1px solid var(--border) !important;
+      background: rgba(8,14,24,0.85) !important;
+      backdrop-filter: blur(12px);
+      border-radius: 8px !important;
+      overflow: hidden;
+    }
+    .leaflet-control-zoom a {
+      color: var(--cyan) !important;
+      background: transparent !important;
+      border-bottom: 1px solid var(--border) !important;
+      font-size: 16px !important;
+      font-weight: 300 !important;
+      line-height: 30px !important;
+      transition: background .2s;
+    }
+    .leaflet-control-zoom a:last-child { border-bottom: none !important; }
+    .leaflet-control-zoom a:hover { background: rgba(0,229,255,0.1) !important; }
+    .leaflet-control-attribution {
+      background: rgba(5,8,14,0.70) !important;
+      color: #2a4455 !important;
+      font-size: 9px !important;
+      backdrop-filter: blur(4px);
+    }
+    .leaflet-control-attribution a { color: #3a6070 !important; }
+
+
+    /* ============================================================
+       TOP BAR
+    ============================================================ */
+    #top-bar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      z-index: 1001;
+      height: 54px;
+      background: rgba(6, 10, 18, 0.75);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(0,229,255,0.10);
+      display: flex;
+      align-items: center;
+      padding: 0 22px;
+      gap: 18px;
+    }
+    .logo {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      letter-spacing: 3px;
+      color: var(--cyan);
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .logo span { color: var(--text-secondary); font-weight: 400; }
+    .tb-spacer { flex: 1; }
+    .tb-status {
+      display: flex; align-items: center; gap: 7px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+      letter-spacing: 1px;
+    }
+    .status-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #00ff88;
+      box-shadow: 0 0 8px #00ff88;
+      animation: blink 2s ease-in-out infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:.25;} }
+    #clock {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      letter-spacing: 2px;
+    }
+
+
+    /* ============================================================
+       INPUT PANEL
+    ============================================================ */
+    #input-panel {
+      position: absolute;
+      top: 74px;
+      left: 18px;
+      z-index: 1001;
+      width: 292px;
+      background: var(--bg-panel);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow:
+        0 10px 40px rgba(0,0,0,.6),
+        0 0 0 1px rgba(0,229,255,0.04),
+        inset 0 1px 0 rgba(255,255,255,0.04);
+      transition: border-color .3s ease;
+    }
+    #input-panel:hover { border-color: var(--border-bright); }
+
+    .panel-header {
+      display: flex; align-items: center; gap: 9px;
+      margin-bottom: 14px;
+    }
+    .panel-indicator {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+      animation: blink 2.2s ease-in-out infinite;
+    }
+    .panel-title {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 3px;
+      color: var(--cyan);
+      text-transform: uppercase;
+    }
+
+    #location-input {
+      width: 100%;
+      height: 128px;
+      background: rgba(0,0,0,0.45);
+      border: 1px solid rgba(0,229,255,0.13);
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.75;
+      padding: 11px 12px;
+      resize: none;
+      outline: none;
+      transition: border-color .3s, box-shadow .3s;
+    }
+    #location-input:focus {
+      border-color: var(--border-bright);
+      box-shadow: 0 0 0 3px rgba(0,229,255,0.07);
+    }
+    #location-input::placeholder { color: #253545; font-size: 11px; }
+
+    .input-hint {
+      font-size: 10px;
+      color: #2d4455;
+      margin-top: 7px;
+      font-family: var(--font-mono);
+      line-height: 1.6;
+    }
+
+    #go-btn {
+      width: 100%;
+      margin-top: 11px;
+      padding: 14px;
+      background: var(--cyan);
+      color: var(--bg-deep);
+      border: none;
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all .25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    #go-btn::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.22), transparent);
+      opacity: 0;
+      transition: opacity .3s;
+    }
+    #go-btn:hover {
+      background: #ffffff;
+      box-shadow: 0 0 36px var(--cyan-glow), 0 4px 18px rgba(0,229,255,.28);
+      transform: translateY(-1px);
+    }
+    #go-btn:hover::after { opacity: 1; }
+    #go-btn:active { transform: scale(0.97); }
+    #go-btn:disabled { opacity: .38; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .stats-bar {
+      display: flex; gap: 10px;
+      margin-top: 14px;
+      padding-top: 13px;
+      border-top: 1px solid rgba(0,229,255,0.09);
+    }
+    .stat-item { flex: 1; text-align: center; }
+    .stat-label {
+      font-family: var(--font-mono);
+      font-size: 8px; letter-spacing: 2px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+    .stat-value {
+      font-family: var(--font-mono);
+      font-size: 20px; font-weight: 700;
+      color: var(--cyan);
+      display: block; margin-top: 2px;
+    }
+
+
+    /* ============================================================
+       PARTICLE OVERLAY
+    ============================================================ */
+    #particle-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 1000;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .particle {
+      position: absolute;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan), 0 0 20px var(--cyan-glow);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+
+    /* ============================================================
+       TRUCK MARKERS (custom Leaflet divIcon)
+    ============================================================ */
+    .truck-dot-wrapper {
+      position: relative;
+      width: 30px; height: 30px;
+    }
+    .truck-dot {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 11px; height: 11px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 12px var(--cyan), 0 0 24px var(--cyan-glow);
+      cursor: pointer;
+      z-index: 2;
+      transition: transform .2s;
+    }
+    .truck-dot:hover { transform: translate(-50%, -50%) scale(1.35); }
+
+    .truck-dot-ring {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%) scale(0);
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      border: 1.5px solid var(--cyan);
+      opacity: .75;
+      animation: pulseRing 2.4s ease-out infinite;
+    }
+    .truck-dot-ring:nth-child(2) { animation-delay: 0.8s; }
+    .truck-dot-ring:nth-child(3) { animation-delay: 1.6s; }
+
+    @keyframes pulseRing {
+      0%   { transform: translate(-50%,-50%) scale(0.25); opacity: .8; }
+      100% { transform: translate(-50%,-50%) scale(2.8);  opacity: 0; }
+    }
+
+    .truck-dot-pop { animation: dotPop .4s cubic-bezier(.34,1.56,.64,1) both; }
+    @keyframes dotPop {
+      0%   { transform: translate(-50%,-50%) scale(0); opacity:0; }
+      100% { transform: translate(-50%,-50%) scale(1); opacity:1; }
+    }
+
+
+    /* ============================================================
+       TRUCK INFO MODAL
+    ============================================================ */
+    #truck-modal {
+      position: absolute;
+      z-index: 1002;
+      background: rgba(6, 13, 24, 0.94);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border: 1px solid var(--border-bright);
+      border-radius: 12px;
+      padding: 20px;
+      width: 255px;
+      box-shadow: 0 14px 50px rgba(0,0,0,.75), 0 0 35px var(--cyan-glow-sm);
+      display: none;
+      pointer-events: all;
+    }
+    #truck-modal.visible {
+      display: block;
+      animation: modalPop .3s cubic-bezier(.34,1.56,.64,1) both;
+    }
+    @keyframes modalPop {
+      from { opacity:0; transform: scale(.78) translateY(12px); }
+      to   { opacity:1; transform: scale(1)   translateY(0); }
+    }
+
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .modal-truck-id {
+      font-family: var(--font-mono);
+      font-size: 14px; font-weight: 700;
+      color: var(--cyan); letter-spacing: 2px;
+    }
+    .modal-close {
+      width: 26px; height: 26px;
+      background: rgba(0,229,255,0.08);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px;
+      transition: all .2s;
+      font-family: var(--font-main);
+    }
+    .modal-close:hover { background: rgba(0,229,255,0.18); color: var(--cyan); }
+
+    .modal-divider {
+      height: 1px;
+      background: linear-gradient(90deg, var(--border-bright), transparent);
+      margin-bottom: 14px;
+    }
+    .modal-field {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 9px;
+    }
+    .modal-field-label {
+      font-family: var(--font-mono);
+      font-size: 8px; letter-spacing: 2px;
+      color: var(--text-secondary); text-transform: uppercase;
+    }
+    .modal-field-value { font-size: 12px; font-weight: 500; color: var(--text-primary); }
+
+    .modal-badge {
+      padding: 2px 9px; border-radius: 20px;
+      font-size: 10px; font-family: var(--font-mono);
+      font-weight: 700; letter-spacing: 1px;
+    }
+    .status-transit { background: rgba(0,229,255,.13); color: var(--cyan);   border: 1px solid rgba(0,229,255,.30); }
+    .status-idle    { background: rgba(255,200,0,.13); color: #ffc800; border: 1px solid rgba(255,200,0,.30); }
+    .status-stopped { background: rgba(255,80,80,.13); color: #ff5555; border: 1px solid rgba(255,80,80,.30); }
+
+
+    /* ============================================================
+       TOAST
+    ============================================================ */
+    #toast {
+      position: absolute;
+      bottom: 28px; left: 50%;
+      transform: translateX(-50%) translateY(18px);
+      background: rgba(8, 16, 28, 0.92);
+      border: 1px solid var(--border-bright);
+      border-radius: 8px;
+      padding: 11px 26px;
+      font-family: var(--font-mono);
+      font-size: 11px; letter-spacing: 2.5px;
+      color: var(--cyan);
+      z-index: 1003;
+      opacity: 0;
+      transition: all .4s ease;
+      pointer-events: none;
+      backdrop-filter: blur(16px);
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<!-- ============================================================
+     WELCOME SCREEN
+============================================================ -->
+<div id="welcome-screen">
+  <div class="corner tl"></div>
+  <div class="corner tr"></div>
+  <div class="corner bl"></div>
+  <div class="corner br"></div>
+  <div class="scan-line"></div>
+
+  <div class="welcome-content">
+    <div class="welcome-badge">System Initialized · Fleet v4.2</div>
+    <h1 class="welcome-title">FLEET<br>COMMAND</h1>
+    <p class="welcome-subtitle">Real-time operational intelligence platform</p>
+    <button id="enter-btn">ENTER ›</button>
+  </div>
+</div>
+
+
+<!-- ============================================================
+     DASHBOARD SCREEN
+============================================================ -->
+<div id="dashboard-screen">
+
+  <!-- Top bar -->
+  <div id="top-bar">
+    <div class="logo">FLEET <span>COMMAND</span></div>
+    <div class="tb-spacer"></div>
+    <div class="tb-status">
+      <div class="status-dot"></div>
+      <span>SYSTEMS NOMINAL</span>
+    </div>
+    <div id="clock">--:--:--</div>
+  </div>
+
+  <!-- Leaflet map -->
+  <div id="map"></div>
+
+  <!-- Particle canvas overlay -->
+  <div id="particle-overlay"></div>
+
+  <!-- Input panel -->
+  <div id="input-panel">
+    <div class="panel-header">
+      <div class="panel-indicator"></div>
+      <div class="panel-title">Fleet Deployment</div>
+    </div>
+
+    <textarea
+      id="location-input"
+      placeholder="One city or coordinate per line:&#10;&#10;Chicago&#10;Houston&#10;Denver&#10;Las Vegas&#10;Seattle&#10;&#10;or: 40.71,-74.00"
+    ></textarea>
+
+    <div class="input-hint">City name · or lat,lng · one per line</div>
+
+    <button id="go-btn">DEPLOY ›</button>
+
+    <div class="stats-bar">
+      <div class="stat-item">
+        <span class="stat-label">Active</span>
+        <span class="stat-value" id="stat-active">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Transit</span>
+        <span class="stat-value" id="stat-transit">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Alerts</span>
+        <span class="stat-value" id="stat-alerts">0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Truck info modal -->
+  <div id="truck-modal">
+    <div class="modal-header">
+      <div class="modal-truck-id" id="modal-id">TRK-0000</div>
+      <button class="modal-close" id="modal-close-btn">✕</button>
+    </div>
+    <div class="modal-divider"></div>
+    <div class="modal-field">
+      <span class="modal-field-label">Driver</span>
+      <span class="modal-field-value" id="modal-driver">—</span>
+    </div>
+    <div class="modal-field">
+      <span class="modal-field-label">Status</span>
+      <span id="modal-badge" class="modal-badge">—</span>
+    </div>
+    <div class="modal-field">
+      <span class="modal-field-label">Speed</span>
+      <span class="modal-field-value" id="modal-speed">—</span>
+    </div>
+    <div class="modal-field">
+      <span class="modal-field-label">Cargo</span>
+      <span class="modal-field-value" id="modal-cargo">—</span>
+    </div>
+    <div class="modal-field">
+      <span class="modal-field-label">Destination</span>
+      <span class="modal-field-value" id="modal-dest">—</span>
+    </div>
+    <div class="modal-field">
+      <span class="modal-field-label">Location</span>
+      <span class="modal-field-value" id="modal-loc">—</span>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast"></div>
+</div>
+
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet-src.js"></script>
+<script>
+'use strict';
+
+/* ============================================================
+   CITY LOOKUP TABLE  (~120 major US cities)
+============================================================ */
+const CITIES = {
+  'new york':[40.7128,-74.0060],'nyc':[40.7128,-74.0060],
+  'los angeles':[34.0522,-118.2437],'la':[34.0522,-118.2437],
+  'chicago':[41.8781,-87.6298],
+  'houston':[29.7604,-95.3698],
+  'phoenix':[33.4484,-112.0740],
+  'philadelphia':[39.9526,-75.1652],
+  'san antonio':[29.4241,-98.4936],
+  'san diego':[32.7157,-117.1611],
+  'dallas':[32.7767,-96.7970],
+  'san jose':[37.3382,-121.8863],
+  'austin':[30.2672,-97.7431],
+  'jacksonville':[30.3322,-81.6557],
+  'fort worth':[32.7555,-97.3308],
+  'columbus':[39.9612,-82.9988],
+  'charlotte':[35.2271,-80.8431],
+  'san francisco':[37.7749,-122.4194],'sf':[37.7749,-122.4194],
+  'indianapolis':[39.7684,-86.1581],
+  'seattle':[47.6062,-122.3321],
+  'denver':[39.7392,-104.9903],
+  'washington':[38.9072,-77.0369],'dc':[38.9072,-77.0369],
+  'nashville':[36.1627,-86.7816],
+  'oklahoma city':[35.4676,-97.5164],
+  'el paso':[31.7619,-106.4850],
+  'boston':[42.3601,-71.0589],
+  'portland':[45.5051,-122.6750],
+  'las vegas':[36.1699,-115.1398],
+  'memphis':[35.1495,-90.0490],
+  'louisville':[38.2527,-85.7585],
+  'baltimore':[39.2904,-76.6122],
+  'milwaukee':[43.0389,-87.9065],
+  'albuquerque':[35.0844,-106.6504],
+  'tucson':[32.2226,-110.9747],
+  'fresno':[36.7378,-119.7871],
+  'sacramento':[38.5816,-121.4944],
+  'atlanta':[33.7490,-84.3880],
+  'kansas city':[39.0997,-94.5786],
+  'omaha':[41.2565,-95.9345],
+  'cleveland':[41.4993,-81.6944],
+  'raleigh':[35.7796,-78.6382],
+  'miami':[25.7617,-80.1918],
+  'minneapolis':[44.9778,-93.2650],
+  'tulsa':[36.1540,-95.9928],
+  'tampa':[27.9506,-82.4572],
+  'new orleans':[29.9511,-90.0715],
+  'pittsburgh':[40.4406,-79.9959],
+  'detroit':[42.3314,-83.0458],
+  'salt lake city':[40.7608,-111.8910],
+  'baton rouge':[30.4515,-91.1871],
+  'richmond':[37.5407,-77.4360],
+  'spokane':[47.6588,-117.4260],
+  'hartford':[41.7658,-72.6851],
+  'birmingham':[33.5186,-86.8104],
+  'buffalo':[42.8864,-78.8784],
+  'little rock':[34.7465,-92.2896],
+  'akron':[41.0814,-81.5190],
+  'des moines':[41.5868,-93.6250],
+  'knoxville':[35.9606,-83.9207],
+  'springfield':[37.2090,-93.2923],
+  'providence':[41.8240,-71.4128],
+  'bakersfield':[35.3733,-119.0187],
+  'sioux falls':[43.5446,-96.7311],
+  'tacoma':[47.2529,-122.4443],
+  'orlando':[28.5383,-81.3792],
+  'newark':[40.7357,-74.1724],
+  'st louis':[38.6270,-90.1994],'saint louis':[38.6270,-90.1994],
+  'madison':[43.0731,-89.4012],
+  'durham':[35.9940,-78.8986],
+  'lexington':[38.0406,-84.5037],
+  'amarillo':[35.2220,-101.8313],
+  'grand rapids':[42.9634,-85.6681],
+  'tallahassee':[30.4518,-84.2807],
+  'fort lauderdale':[26.1224,-80.1373],
+  'reno':[39.5296,-119.8138],
+  'boise':[43.6150,-116.2023],
+  'chattanooga':[35.0456,-85.3097],
+  'norfolk':[36.8508,-76.2859],
+  'scottsdale':[33.4942,-111.9261],
+  'garland':[32.9126,-96.6389],
+  'fremont':[37.5485,-121.9886],
+  'overland park':[38.9822,-94.6708],
+  'huntsville':[34.7304,-86.5861],
+  'worcester':[42.2626,-71.8023],
+  'tempe':[33.4255,-111.9400],
+  'cape coral':[26.5629,-81.9495],
+  'oxnard':[34.1975,-119.1771],
+  'montgomery':[32.3617,-86.2792],
+  'mobile':[30.6954,-88.0399],
+  'shreveport':[32.5252,-93.7502],
+  'fontana':[34.0922,-117.4350],
+  'glendale':[34.1425,-118.2551],
+  'mcallen':[26.2034,-98.2300],
+  'yonkers':[40.9312,-73.8988],
+  'fayetteville':[36.0626,-94.1574],
+  'cincinnati':[39.1031,-84.5120],
+  'greensboro':[36.0726,-79.7920],
+  'corpus christi':[27.8006,-97.3964],
+  'henderson':[36.0395,-114.9817],
+  'st paul':[44.9537,-93.0900],'saint paul':[44.9537,-93.0900],
+  'lincoln':[40.8136,-96.7026],
+  'plano':[33.0198,-96.6989],
+  'anchorage':[61.2181,-149.9003],
+  'aurora':[39.7294,-104.8319],
+  'anaheim':[33.8366,-117.9143],
+  'mesa':[33.4152,-111.8315],
+  'laredo':[27.5036,-99.5075],
+  'jackson':[32.2988,-90.1848],
+  'el monte':[34.0686,-118.0276],
+  'chula vista':[32.6401,-117.0842],
+  'macon':[32.8407,-83.6324],
+  'wichita':[37.6872,-97.3301],
+  'lubbock':[33.5779,-101.8552],
+};
+
+/* ============================================================
+   RANDOM DATA POOLS
+============================================================ */
+const DRIVERS     = ['J. Morrison','C. Rodriguez','T. Williams','A. Patel','D. Johnson','M. Chen','R. Thompson','S. Kim','L. Davis','K. Martinez','B. Nguyen','H. Smith'];
+const CARGOES     = ['Electronics','Frozen Foods','Construction Materials','Medical Supplies','Auto Parts','Retail Goods','Industrial Chemicals','Fresh Produce','Furniture','Textiles','Hazmat Class 3','Paper Products'];
+const STATUSES    = [
+  {label:'In Transit', cls:'status-transit'},
+  {label:'In Transit', cls:'status-transit'},
+  {label:'In Transit', cls:'status-transit'},
+  {label:'Idle',       cls:'status-idle'},
+  {label:'Stopped',    cls:'status-stopped'},
+];
+const DESTINATIONS = ['Memphis, TN','Phoenix, AZ','Chicago, IL','Atlanta, GA','Denver, CO','Dallas, TX','Los Angeles, CA','Seattle, WA','Boston, MA','Miami, FL','Kansas City, MO','Portland, OR'];
+
+const rand = arr => arr[Math.floor(Math.random() * arr.length)];
+const randInt = (a,b) => Math.floor(Math.random() * (b-a+1)) + a;
+
+
+/* ============================================================
+   STATE
+============================================================ */
+let audioCtx    = null;
+let leafletMap  = null;
+let truckMarkers = [];
+let activeTrucks = [];
+
+
+/* ============================================================
+   WEB AUDIO — lazy init  (fixes autoplay policy)
+============================================================ */
+function audio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playHover() {
+  try {
+    const ctx = audio();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = 'sine';
+    o.frequency.setValueAtTime(900, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(1300, ctx.currentTime + 0.12);
+    g.gain.setValueAtTime(0.055, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.2);
+    o.start(); o.stop(ctx.currentTime + 0.22);
+  } catch(_) {}
+}
+
+function playWarp() {
+  try {
+    const ctx = audio();
+    // Bass sweep
+    const o1 = ctx.createOscillator(), g1 = ctx.createGain();
+    o1.connect(g1); g1.connect(ctx.destination);
+    o1.type = 'sawtooth';
+    o1.frequency.setValueAtTime(70, ctx.currentTime);
+    o1.frequency.exponentialRampToValueAtTime(2200, ctx.currentTime + 0.65);
+    g1.gain.setValueAtTime(0.14, ctx.currentTime);
+    g1.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.9);
+    o1.start(); o1.stop(ctx.currentTime + 0.95);
+    // High shimmer
+    const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+    o2.connect(g2); g2.connect(ctx.destination);
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(500, ctx.currentTime + 0.05);
+    o2.frequency.exponentialRampToValueAtTime(4500, ctx.currentTime + 0.8);
+    g2.gain.setValueAtTime(0.07, ctx.currentTime + 0.05);
+    g2.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.9);
+    o2.start(ctx.currentTime + 0.05); o2.stop(ctx.currentTime + 0.95);
+  } catch(_) {}
+}
+
+function playBlip(delayS) {
+  try {
+    const ctx = audio();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = 'sine';
+    const f = 700 + Math.random() * 1400;
+    o.frequency.setValueAtTime(f, ctx.currentTime + delayS);
+    o.frequency.exponentialRampToValueAtTime(f * 1.6, ctx.currentTime + delayS + 0.09);
+    g.gain.setValueAtTime(0, ctx.currentTime + delayS);
+    g.gain.linearRampToValueAtTime(0.11, ctx.currentTime + delayS + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delayS + 0.12);
+    o.start(ctx.currentTime + delayS);
+    o.stop(ctx.currentTime + delayS + 0.15);
+  } catch(_) {}
+}
+
+function playClick() {
+  try {
+    const ctx = audio();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1500, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(650, ctx.currentTime + 0.16);
+    g.gain.setValueAtTime(0.09, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.2);
+    o.start(); o.stop(ctx.currentTime + 0.22);
+  } catch(_) {}
+}
+
+
+/* ============================================================
+   ENTER BUTTON
+============================================================ */
+const enterBtn = document.getElementById('enter-btn');
+enterBtn.addEventListener('mouseenter', playHover);
+enterBtn.addEventListener('click', enterDashboard);
+
+
+/* ============================================================
+   TRANSITION: WELCOME → DASHBOARD
+============================================================ */
+function enterDashboard() {
+  playWarp();
+  const ws = document.getElementById('welcome-screen');
+  const ds = document.getElementById('dashboard-screen');
+  ws.classList.add('fade-out');
+  setTimeout(() => {
+    ws.style.display = 'none';
+    ds.classList.add('active');
+    if (!leafletMap) initMap();
+    startClock();
+  }, 750);
+}
+
+
+/* ============================================================
+   MAP INIT
+============================================================ */
+function initMap() {
+  leafletMap = L.map('map', {
+    center: [39.5, -98.35],
+    zoom: 4,
+    minZoom: 3,
+    maxZoom: 16,
+    zoomControl: false,
+    attributionControl: true,
+  });
+
+  // CartoDB Dark Matter tiles — dark theme, shows city labels on zoom
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 19,
+  }).addTo(leafletMap);
+
+  L.control.zoom({ position: 'bottomright' }).addTo(leafletMap);
+
+  // Clicking the map closes any open modal
+  leafletMap.on('click', closeModal);
+}
+
+
+/* ============================================================
+   PARSE USER INPUT
+============================================================ */
+function parseInput(raw) {
+  const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+  const out = [];
+
+  for (const line of lines) {
+    // lat,lng format  e.g. "40.71,-74.00" or "40.71, -74.00"
+    const coord = line.match(/^(-?\d{1,3}(?:\.\d+)?)[,\s]+(-?\d{1,3}(?:\.\d+)?)$/);
+    if (coord) {
+      out.push({ name: line, coords: [parseFloat(coord[1]), parseFloat(coord[2])] });
+      continue;
+    }
+    // Exact city lookup
+    const key = line.toLowerCase().replace(/[^a-z\s]/g, '').trim();
+    if (CITIES[key]) { out.push({ name: line, coords: CITIES[key] }); continue; }
+    // Fuzzy: find city whose key contains or is contained by the input
+    const fuzzy = Object.keys(CITIES).find(k => k.includes(key) || key.includes(k));
+    if (fuzzy) { out.push({ name: line, coords: CITIES[fuzzy] }); continue; }
+    // Unknown — skip silently
+  }
+  return out;
+}
+
+
+/* ============================================================
+   DEPLOY TRUCKS
+============================================================ */
+function deployTrucks() {
+  const raw = document.getElementById('location-input').value;
+  if (!raw.trim()) { showToast('PASTE LOCATIONS FIRST'); return; }
+
+  const locs = parseInput(raw);
+  if (!locs.length) { showToast('NO RECOGNIZABLE LOCATIONS'); return; }
+
+  clearTrucks();
+
+  const btn = document.getElementById('go-btn');
+  btn.disabled = true; btn.textContent = 'DEPLOYING…';
+
+  // Burst sound
+  playWarp();
+
+  locs.forEach((loc, i) => {
+    const delay = i * 110;
+    setTimeout(() => animateParticle(loc), delay);
+    playBlip(delay / 1000);
+  });
+
+  const total = locs.length;
+  setTimeout(() => {
+    btn.disabled = false; btn.textContent = 'DEPLOY ›';
+    updateStats();
+    showToast(`${total} UNIT${total > 1 ? 'S' : ''} DEPLOYED`);
+
+    // Fit map to all markers
+    if (truckMarkers.length > 0) {
+      leafletMap.fitBounds(
+        L.featureGroup(truckMarkers).getBounds().pad(0.18),
+        { animate: true, duration: 1.2 }
+      );
+    }
+  }, total * 110 + 900);
+}
+
+
+/* ============================================================
+   PARTICLE ANIMATION  (panel → map coordinate)
+============================================================ */
+function animateParticle(loc) {
+  const overlay  = document.getElementById('particle-overlay');
+  const panel    = document.getElementById('input-panel');
+  const dashEl   = document.getElementById('dashboard-screen');
+
+  const pRect = panel.getBoundingClientRect();
+  const dRect = dashEl.getBoundingClientRect();
+  const sx = pRect.left + pRect.width  / 2 - dRect.left;
+  const sy = pRect.top  + pRect.height / 2 - dRect.top;
+
+  // Must calculate target AFTER map is ready (avoids premature pixel mapping)
+  leafletMap.whenReady(() => {
+    const tp = leafletMap.latLngToContainerPoint(L.latLng(loc.coords[0], loc.coords[1]));
+
+    const p = document.createElement('div');
+    p.className = 'particle';
+    p.style.cssText = `left:${sx}px;top:${sy}px;`;
+    overlay.appendChild(p);
+
+    const dur = 480 + Math.random() * 280;
+    const anim = p.animate([
+      { left: `${sx}px`, top: `${sy}px`,  opacity: 1, width: '7px',  height: '7px'  },
+      { left: `${tp.x}px`, top: `${tp.y}px`, opacity: .9, width: '10px', height: '10px' },
+    ], { duration: dur, easing: 'cubic-bezier(.25,.46,.45,.94)', fill: 'forwards' });
+
+    anim.onfinish = () => {
+      if (overlay.contains(p)) overlay.removeChild(p);
+      placeTruckMarker(loc);
+    };
+  });
+}
+
+
+/* ============================================================
+   PLACE TRUCK MARKER
+============================================================ */
+function placeTruckMarker(loc) {
+  const data = generateTruck(loc.name);
+
+  const icon = L.divIcon({
+    className: '',
+    html: `<div class="truck-dot-wrapper">
+             <div class="truck-dot-ring"></div>
+             <div class="truck-dot-ring"></div>
+             <div class="truck-dot truck-dot-pop"></div>
+           </div>`,
+    iconSize:   [30, 30],
+    iconAnchor: [15, 15],
+  });
+
+  const marker = L.marker(loc.coords, { icon }).addTo(leafletMap);
+  marker._truckData = data;
+
+  marker.on('click', e => {
+    L.DomEvent.stopPropagation(e);
+    playClick();
+    showModal(data, e.containerPoint);
+  });
+
+  truckMarkers.push(marker);
+  activeTrucks.push(data);
+}
+
+
+/* ============================================================
+   GENERATE RANDOM TRUCK DATA
+============================================================ */
+function generateTruck(location) {
+  const st = rand(STATUSES);
+  return {
+    id:          `TRK-${randInt(1000,9999)}`,
+    driver:      rand(DRIVERS),
+    status:      st,
+    speed:       st.label === 'In Transit' ? `${randInt(48,74)} mph` : '0 mph',
+    cargo:       rand(CARGOES),
+    destination: rand(DESTINATIONS),
+    location,
+  };
+}
+
+
+/* ============================================================
+   TRUCK MODAL
+============================================================ */
+function showModal(d, pt) {
+  const modal = document.getElementById('truck-modal');
+  const mapEl  = document.getElementById('map');
+  const mr     = mapEl.getBoundingClientRect();
+
+  document.getElementById('modal-id').textContent     = d.id;
+  document.getElementById('modal-driver').textContent  = d.driver;
+  document.getElementById('modal-speed').textContent   = d.speed;
+  document.getElementById('modal-cargo').textContent   = d.cargo;
+  document.getElementById('modal-dest').textContent    = d.destination;
+  document.getElementById('modal-loc').textContent     = d.location;
+
+  const badge = document.getElementById('modal-badge');
+  badge.textContent = d.status.label;
+  badge.className   = 'modal-badge ' + d.status.cls;
+
+  // Smart position — keep inside viewport
+  let x = pt.x + 22, y = pt.y - 20;
+  const mw = 255, mh = 290;
+  if (x + mw > mr.width  - 16) x = pt.x - mw - 22;
+  if (y + mh > mr.height - 16) y = mr.height - mh - 16;
+  if (y < 60) y = 60;
+
+  modal.style.left = x + 'px';
+  modal.style.top  = y + 'px';
+  modal.className  = '';
+  void modal.offsetWidth;           // force reflow → restart animation
+  modal.classList.add('visible');
+}
+
+function closeModal() {
+  document.getElementById('truck-modal').classList.remove('visible');
+}
+
+
+/* ============================================================
+   CLEAR ALL TRUCKS
+============================================================ */
+function clearTrucks() {
+  truckMarkers.forEach(m => leafletMap && leafletMap.removeLayer(m));
+  truckMarkers = [];
+  activeTrucks = [];
+  closeModal();
+  updateStats();
+}
+
+
+/* ============================================================
+   STATS BAR
+============================================================ */
+function updateStats() {
+  document.getElementById('stat-active').textContent  = activeTrucks.length;
+  document.getElementById('stat-transit').textContent = activeTrucks.filter(t => t.status.label === 'In Transit').length;
+  document.getElementById('stat-alerts').textContent  = activeTrucks.filter(t => t.status.label === 'Stopped').length;
+}
+
+
+/* ============================================================
+   TOAST NOTIFICATION
+============================================================ */
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+
+/* ============================================================
+   LIVE CLOCK
+============================================================ */
+function startClock() {
+  const el = document.getElementById('clock');
+  const tick = () => el.textContent = new Date().toLocaleTimeString('en-US', { hour12: false });
+  tick();
+  setInterval(tick, 1000);
+}
+
+
+/* ============================================================
+   WIRE UP BUTTONS
+============================================================ */
+document.getElementById('go-btn').addEventListener('click', deployTrucks);
+document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+</script>
+</body>
+</html>
